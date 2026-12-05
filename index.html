@@ -1525,6 +1525,8 @@
             <button id="btnSaveRoutine" type="button" class="btn-primary">저장</button>
           </div>
 
+          <button id="btnNewRoutine" type="button" class="btn-sky-full" style="background:#4f46e5;">+ 새 루틴 추가</button>
+
           <div id="savedRoutinesContainer" class="list-stack"></div>
         </div>
 
@@ -1864,6 +1866,7 @@
         libUnsavedBadge: document.getElementById('libUnsavedBadge'),
         inputRoutineName: document.getElementById('inputRoutineName'),
         btnSaveRoutine: document.getElementById('btnSaveRoutine'),
+        btnNewRoutine: document.getElementById('btnNewRoutine'),
         savedRoutinesContainer: document.getElementById('savedRoutinesContainer'),
 
         inputPatternText: document.getElementById('inputPatternText'),
@@ -1978,8 +1981,7 @@
                 var r = parsedLib[i];
                 if (!r || typeof r.name !== 'string' || !Array.isArray(r.patterns)) continue;
                 var pats = sanitizePatterns(r.patterns, 80);
-                if (pats.length === 0) continue;
-                cleanLib.push({
+                                cleanLib.push({
                   id: r.id || ('rtn_' + Date.now() + '_' + i),
                   name: r.name.replace(/새끼/g, '소지').trim() || ('루틴 ' + (i + 1)),
                   timeSignature: r.timeSignature === '16/8' ? '12/8' : (TIME_SIGNATURES[r.timeSignature] ? r.timeSignature : '4/4'),
@@ -2013,7 +2015,7 @@
           if (typeof saved.activeRoutineName === 'string') state.activeRoutineName = saved.activeRoutineName.replace(/새끼/g, '소지');
 
           var cleanQueue = sanitizePatterns(saved.queue, state.bpm);
-          if (cleanQueue.length > 0) state.queue = cleanQueue;
+          if (Array.isArray(saved.queue)) state.queue = cleanQueue;
         } catch (err) {
           // 손상된 데이터 무시
         }
@@ -2569,8 +2571,8 @@
           var isActive = r.id === state.activeRoutineId;
           var armed = r.id === armedDeleteRoutineId;
           var totalSets = r.patterns.reduce(function (a, p) { return a + p.sets; }, 0);
-          var bpms = r.patterns.map(function (p) { return p.bpm; });
-          var lo = Math.min.apply(null, bpms), hi = Math.max.apply(null, bpms);
+          var bpms = r.patterns.length ? r.patterns.map(function (p) { return p.bpm; }) : ['-'];
+          var lo = r.patterns.length ? Math.min.apply(null, bpms) : '-', hi = r.patterns.length ? Math.max.apply(null, bpms) : '-';
           var sub = ['4분', '8분', '3연음', '16분'][r.subdivision - 1];
           var id = escapeHtml(r.id);
 
@@ -2599,11 +2601,6 @@
           el.inputRoutineName.focus();
           return;
         }
-        if (state.queue.length === 0) {
-          showToast('저장할 패턴이 없습니다. 먼저 패턴을 추가해 주세요.');
-          return;
-        }
-
         var target = state.savedRoutines.filter(function (r) { return r.name.toLowerCase() === name.toLowerCase(); })[0];
         var isNew = !target;
         if (isNew) {
@@ -2622,6 +2619,33 @@
         updateRoutineHeaderBadges();
         renderSavedRoutinesList();
         showToast(isNew ? '새 루틴 [' + name + '] 저장 완료' : '루틴 [' + name + '] 덮어쓰기 완료');
+      }
+
+      var newRoutineArmedAt = 0;
+      function addNewRoutine() {
+        // 저장하지 않은 변경이 있으면 한 번 더 눌러야 진행
+        if (isCurrentRoutineModified() && Date.now() - newRoutineArmedAt > 3000) {
+          newRoutineArmedAt = Date.now();
+          showToast('저장 안 한 변경이 있습니다. 버리려면 한 번 더 누르세요.');
+          return;
+        }
+        newRoutineArmedAt = 0;
+        if (state.isPlaying) stopPlayback(true);
+
+        function taken(n) {
+          return state.savedRoutines.some(function (r) { return r.name.toLowerCase() === n.toLowerCase(); });
+        }
+        var name = el.inputRoutineName.value.trim();
+        if (!name || taken(name)) {
+          var i = 1;
+          while (taken('새 루틴 ' + i)) i++;
+          name = '새 루틴 ' + i;
+        }
+        var routine = { id: 'rtn_' + Date.now(), name: name, timeSignature: state.timeSignature, subdivision: state.subdivision, patterns: [] };
+        state.savedRoutines.unshift(routine);
+        saveLibraryToStorage();
+        loadRoutineById(routine.id);
+        showToast('[' + name + '] 추가됨. 패턴을 넣고 저장을 누르세요.');
       }
 
       function loadRoutineById(id) {
@@ -2975,6 +2999,7 @@
         });
 
         el.btnSaveRoutine.addEventListener('click', saveCurrentRoutine);
+        el.btnNewRoutine.addEventListener('click', addNewRoutine);
         el.inputRoutineName.addEventListener('keydown', function (e) {
           if (e.key === 'Enter') { e.preventDefault(); saveCurrentRoutine(); }
         });

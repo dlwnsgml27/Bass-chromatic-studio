@@ -1,6 +1,6 @@
 // 파일을 수정해 다시 올릴 때는 버전 숫자를 올려 주세요.
 const PREFIX = 'bass-studio-';
-const CACHE = PREFIX + 'v2';
+const CACHE = PREFIX + 'v3';
 const FILES = ['./', './index.html', './manifest.webmanifest',
   './icon-192.png', './icon-512.png', './maskable-512.png', './apple-touch-icon.png'];
 
