@@ -1278,6 +1278,8 @@
     .item-index { font-size: 11px; font-weight: 900; color: #94a3b8; margin-right: 4px; }
     .inline-num { display: flex; align-items: center; gap: 3px; font-size: 10px; font-weight: 700; color: #94a3b8; background: var(--panel); border: 1px solid var(--border); border-radius: 7px; padding: 3px 7px; }
     .inline-num input { width: 38px; text-align: center; background: transparent; border: none; outline: none; font-size: 12px; font-weight: 900; color: #fbbf24; }
+    .drag-handle { flex-shrink: 0; align-self: stretch; width: 32px; margin: -4px 0 -4px -6px; display: flex; align-items: center; justify-content: center; font-size: 20px; color: #64748b; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+    .item-card.dragging { border-color: var(--sky); background: #1d2a44; box-shadow: 0 8px 22px rgba(0,0,0,0.6); position: relative; z-index: 5; }
   </style>
 </head>
 <body>
@@ -2578,8 +2580,10 @@
 
           var card = document.createElement('div');
           card.className = 'item-card' + (isActive ? ' active-indigo' : '');
+          card.dataset.rid = r.id;
           card.innerHTML =
             '<div class="item-row-top">' +
+              '<span class="drag-handle" aria-label="끌어서 순서 변경">≡</span>' +
               '<button type="button" class="item-main" data-lib-action="load" data-id="' + id + '">' +
                 '<div class="item-name">' + escapeHtml(r.name) + '</div>' +
                 '<div class="item-sub tabular">' + r.patterns.length + '패턴·' + totalSets + '세트 | ' +
@@ -2591,6 +2595,89 @@
               '</div>' +
             '</div>';
           el.savedRoutinesContainer.appendChild(card);
+        });
+      }
+
+      // 루틴 순서 드래그 앤 드롭 (터치·마우스 공용)
+      function bindRoutineDrag() {
+        var list = el.savedRoutinesContainer;
+        var scroller = el.tabRoutines;
+        var drag = null;
+
+        function reorder() {
+          var card = drag.card;
+          var prev, next;
+          // 끄는 카드는 DOM에 두고 이웃 카드를 옮겨야 터치가 끊기지 않는다
+          while ((prev = card.previousElementSibling)) {
+            var a = prev.getBoundingClientRect();
+            if (drag.y >= a.top + a.height / 2) break;
+            list.insertBefore(prev, card.nextSibling);
+          }
+          while ((next = card.nextElementSibling)) {
+            var b = next.getBoundingClientRect();
+            if (drag.y <= b.top + b.height / 2) break;
+            list.insertBefore(next, card);
+          }
+        }
+
+        // 화면 위아래 끝으로 끌면 자동 스크롤
+        function autoScroll() {
+          if (!drag) return;
+          var r = scroller.getBoundingClientRect();
+          var step = drag.y < r.top + 50 ? -7 : drag.y > r.bottom - 50 ? 7 : 0;
+          if (step && drag.moved) {
+            scroller.scrollTop += step;
+            reorder();
+          }
+          drag.raf = requestAnimationFrame(autoScroll);
+        }
+
+        function move(e) {
+          if (!drag || e.pointerId !== drag.id) return;
+          e.preventDefault();
+          drag.y = e.clientY;
+          if (Math.abs(drag.y - drag.startY) > 5) drag.moved = true;
+          if (drag.moved) reorder();
+        }
+
+        function end(e) {
+          if (!drag || e.pointerId !== drag.id) return;
+          cancelAnimationFrame(drag.raf);
+          window.removeEventListener('pointermove', move);
+          window.removeEventListener('pointerup', end);
+          window.removeEventListener('pointercancel', end);
+          drag.card.classList.remove('dragging');
+          var attached = drag.card.isConnected;
+          drag = null;
+          if (!attached) return;
+
+          var ids = Array.prototype.map.call(list.children, function (c) { return c.dataset.rid; });
+          state.savedRoutines.sort(function (x, y) { return ids.indexOf(x.id) - ids.indexOf(y.id); });
+          saveLibraryToStorage();
+        }
+
+        list.addEventListener('pointerdown', function (e) {
+          var handle = e.target.closest('.drag-handle');
+          if (!handle || drag || e.button !== 0) return;
+          e.preventDefault();
+
+          // 삭제 확인 대기 중이면 해제 (끄는 도중 목록이 다시 그려지지 않도록)
+          clearTimeout(deleteRoutineTimer);
+          if (armedDeleteRoutineId) {
+            armedDeleteRoutineId = null;
+            list.querySelectorAll('.btn-sm.danger').forEach(function (b) {
+              b.classList.remove('danger');
+              b.textContent = '삭제';
+            });
+          }
+
+          var card = handle.closest('.item-card');
+          card.classList.add('dragging');
+          drag = { card: card, id: e.pointerId, startY: e.clientY, y: e.clientY, moved: false };
+          window.addEventListener('pointermove', move, { passive: false });
+          window.addEventListener('pointerup', end);
+          window.addEventListener('pointercancel', end);
+          drag.raf = requestAnimationFrame(autoScroll);
         });
       }
 
@@ -3000,6 +3087,7 @@
 
         el.btnSaveRoutine.addEventListener('click', saveCurrentRoutine);
         el.btnNewRoutine.addEventListener('click', addNewRoutine);
+        bindRoutineDrag();
         el.inputRoutineName.addEventListener('keydown', function (e) {
           if (e.key === 'Enter') { e.preventDefault(); saveCurrentRoutine(); }
         });
